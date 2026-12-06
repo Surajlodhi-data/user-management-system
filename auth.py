@@ -2,14 +2,20 @@ import re
 import bcrypt
 from db import get_connection
 
+MAX_PASSWORD_BYTES = 72
+
+
+def password_fits_bcrypt(password: str) -> bool:
+    return len(password.encode("utf-8")) <= MAX_PASSWORD_BYTES
+
 def hash_password(password: str) -> str:
     return bcrypt.hashpw(password.encode(),bcrypt.gensalt()).decode()
 
 def check_password(password: str, hashed: str) -> bool:
-    return bcrypt.checkpw(password.encode(), hashed.encode())
+    return password_fits_bcrypt(password) and bcrypt.checkpw(password.encode(), hashed.encode())
 
 def is_strong_password(password: str) -> bool:
-    if len(password) < 8:
+    if len(password) < 8 or not password_fits_bcrypt(password):
         return False
     if not re.search(r"[A-Z]", password):
         return False
@@ -27,14 +33,14 @@ def create_user(username: str, password: str):
     try:
         cur.execute("SELECT id FROM users WHERE username = %s", (username,))
         if cur.fetchone():
-            return False, "Username already exists"
+            return False, "username_exists"
         
         hashed = hash_password(password)
         cur.execute("INSERT INTO users (username, password) VALUES (%s, %s)", (username, hashed))
         conn.commit()
         return True, None
-    except Exception as e:
-        return False, str(e)
+    except Exception:
+        return False, "database_error"
     finally:
         cur.close()
         conn.close()
@@ -61,8 +67,8 @@ def update_user(old_username: str, new_username: str, new_password: str):
         cur.execute("UPDATE users SET username=%s, password=%s WHERE username=%s", (new_username, hashed, old_username))
         conn.commit()
         return True, None
-    except Exception as e:
-        return False, str(e)
+    except Exception:
+        return False, "database_error"
     finally:
         cur.close()
         conn.close()
