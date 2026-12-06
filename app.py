@@ -12,9 +12,10 @@ st.set_page_config(page_title="User Management", layout="centered")
 st.session_state.setdefault("page", "home")    # current page: home/signup/login/welcome
 st.session_state.setdefault("user", None)      # logged-in username
 
-def go_to(page_name: str):
+def go_to(page_name: str, *, rerun: bool = False):
     st.session_state.page = page_name
-    st.rerun()   # force immediate rerun so page changes
+    if rerun:
+        st.rerun()
 
 # ------------ HOME ------------
 if st.session_state.page == "home":
@@ -34,8 +35,10 @@ elif st.session_state.page == "signup":
     confirm  = st.text_input("Retype Password", type="password", key="su_confirm")
 
     if st.button("Create account"):
-        if len(username) < 5:
-            st.error("Username must be at least 5 characters.")
+        if not 5 <= len(username.strip()) <= 50 or username != username.strip():
+            st.error("Use 5 to 50 characters for the username, with no leading or trailing spaces.")
+        elif not auth.password_fits_bcrypt(password):
+            st.error("Password must be 72 bytes or fewer.")
         elif not auth.is_strong_password(password):
             st.error("Password must have uppercase, lowercase, digit, special char and be at least 8 characters.")
         elif password != confirm:
@@ -49,7 +52,7 @@ elif st.session_state.page == "signup":
                 if err == "username_exists":
                     st.error("Username already exists — choose another.")
                 else:
-                    st.error(f"Error: {err}")
+                    st.error("Could not save the account. Check your database connection and try again.")
 
     st.button("Back", on_click=go_to, args=("home",))
 
@@ -61,14 +64,11 @@ elif st.session_state.page == "login":
 
     if st.button("Login"):
         row = auth.get_user(username)
-        if row is None:
-            st.error("Username does not exist")
+        if row is not None and auth.check_password(password, row[2]):
+            st.session_state.user = row[1]
+            go_to("welcome", rerun=True)
         else:
-            if auth.check_password(password, row[2]):
-                st.session_state.user = username
-                go_to("welcome")
-            else:
-                st.error("Incorrect password")
+            st.error("Incorrect username or password.")
 
     st.button("Back", on_click=go_to, args=("home",))
 
@@ -81,15 +81,17 @@ elif st.session_state.page == "welcome":
         st.title(f"Welcome, {st.session_state.user} 👋")
         st.write("Choose an action:")
 
-        action = st.radio("", ["Update account", "Delete account", "Logout"], key="welcome_action")
+        action = st.radio("Account action", ["Update account", "Delete account", "Logout"], key="welcome_action", label_visibility="collapsed")
 
         if action == "Update account":
             new_username = st.text_input("New username", key="up_username")
             new_password = st.text_input("New password", type="password", key="up_password")
             confirm = st.text_input("Confirm new password", type="password", key="up_confirm")
             if st.button("Apply update"):
-                if len(new_username) < 5:
-                    st.error("Username must be at least 5 characters.")
+                if not 5 <= len(new_username.strip()) <= 50 or new_username != new_username.strip():
+                    st.error("Use 5 to 50 characters for the username, with no leading or trailing spaces.")
+                elif not auth.password_fits_bcrypt(new_password):
+                    st.error("New password must be 72 bytes or fewer.")
                 elif not auth.is_strong_password(new_password):
                     st.error("New password doesn't meet strength requirements.")
                 elif new_password != confirm:
@@ -103,7 +105,7 @@ elif st.session_state.page == "welcome":
                         if err == "new_username_exists":
                             st.error("That username is already taken.")
                         else:
-                            st.error(f"Error: {err}")
+                            st.error("Could not save the account. Check your database connection and try again.")
 
         elif action == "Delete account":
             st.warning("This will permanently delete your account.")
@@ -111,9 +113,9 @@ elif st.session_state.page == "welcome":
                 auth.delete_user(st.session_state.user)
                 st.success("Account deleted.")
                 st.session_state.user = None
-                go_to("home")
+                go_to("home", rerun=True)
 
         else:  # Logout
             if st.button("Logout"):
                 st.session_state.user = None
-                go_to("home")
+                go_to("home", rerun=True)
